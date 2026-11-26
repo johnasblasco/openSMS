@@ -1,0 +1,75 @@
+name: Deploy to Coolify
+
+on:
+  workflow_run:
+    workflows: [Build and Push Docker Image to GHCR]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: textblast-backend-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event != 'pull_request' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DEPLOYED_COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+    steps:
+      - name: Deploy published image to Coolify
+        env:
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          COOLIFY_WEBHOOK_URL: ${{ secrets.COOLIFY_WEBHOOK_URL }}
+        run: |
+          if [ -z "$COOLIFY_WEBHOOK_URL" ] || [ -z "$COOLIFY_TOKEN" ]; then
+            echo "::error::COOLIFY_WEBHOOK_URL and COOLIFY_TOKEN must be configured."
+            exit 1
+          fi
+
+          curl --fail-with-body --silent --show-error \
+            --connect-timeout 15 --max-time 60 \
+            -X POST "$COOLIFY_WEBHOOK_URL" \
+            -H "Authorization: Bearer $COOLIFY_TOKEN" \
+            -H "Content-Type: application/json"
+
+      - name: Verify campaign templates API is deployed
+        run: |
+          # This protected route must return 401 without a token. An older image returns 404.
+          for attempt in $(seq 1 60); do
+            status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+              --connect-timeout 10 --max-time 15 \
+              https://textblast-api.c8nnect.com/api/templates) || status=000
+            health=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+              --connect-timeout 10 --max-time 15 \
+              https://textblast-api.c8nnect.com/health) || health=000
+            if [ "$status" = 401 ] && [ "$health" = 200 ]; then
+              echo "Backend is healthy and the campaign templates route is available."
+              exit 0
+            fi
+            echo "Waiting for backend rollout ($attempt/60): templates=$status health=$health"
+            sleep 5
+          done
+          echo "::error::Backend rollout did not expose the campaign templates API."
+          exit 1
+
+      - name: Deployment summary
+        if: success()
+        run: |
+          {
+            echo "### Backend deployment verified"
+            echo ""
+            echo "Commit: $DEPLOYED_COMMIT"
+            echo "Health and protected campaign template route checks passed."
+            echo "URL: https://textblast-api.c8nnect.com"
+          } >> "$GITHUB_STEP_SUMMARY"

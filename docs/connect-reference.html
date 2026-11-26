@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenSMS developer reference</title><style>body{font:17px/1.65 system-ui;color:#163e35;background:#f8faf6;max-width:760px;margin:auto;padding:32px}pre{background:#193e37;color:white;padding:16px;overflow:auto;border-radius:8px}a{color:#145a46}</style>
+<h1>Send your first SMS</h1><p>Open <strong>/connect</strong> on your OpenSMS server. Copy the two settings into your backend environment. Run this JavaScript on your backend with Node.js 20 or later.</p>
+<pre><code>const headers = {
+  Authorization: 'Bearer ' + process.env.OPENSMS_KEY,
+  'Content-Type': 'application/json'
+}
+const base = new URL('/api/v1/sms/', process.env.OPENSMS_URL)
+async function request(path, options = {}) {
+  const response = await fetch(new URL(path, base), { ...options, headers })
+  if (!response.ok) throw Error(await response.text())
+  return response.json()
+}
+
+// Save this UUID with the reminder. Reuse it when retrying.
+const requestId = crypto.randomUUID()
+const job = await request('messages', {
+  method: 'POST',
+  body: JSON.stringify({
+    requestId, to: process.env.TEST_RECIPIENT,
+    message: 'Your appointment is tomorrow at 10 AM. Reply to confirm.'
+  })
+})
+console.log(job.id)</code></pre>
+<p>Set <code>TEST_RECIPIENT</code> to your test phone number with its country code, starting with +. HTTP 202 means the message entered the queue. Use the job ID to check progress.</p>
+<pre><code>const status = await request('messages/' + job.id)
+console.log(status.status)
+const inbox = await request('inbox?page=1&amp;limit=50')
+console.log(inbox.messages)</code></pre>
+<p>Reply from the receiving phone, then poll the inbox. Match <code>fromNumber</code> to your contact, read <code>body</code>, and save each inbound <code>id</code> once. Page through results until reaching previously stored messages. The inbox includes all incoming SMS attributed to the selected line.</p>
+<h2>Manage the connection</h2><p>Use your owner login token to revoke a key with <code>DELETE /api/v1/sms/keys/{id}</code>. To rotate, create a replacement through setup, update the backend, then revoke the old key.</p><p>401 means the credential was rejected. For 409, check SIM availability and whether the request UUID was reused for a different message. For 429, slow down and retry later.</p></html>

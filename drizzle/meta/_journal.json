@@ -1,0 +1,160 @@
+{
+  "version": "5",
+  "dialect": "pg",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "5",
+      "when": 1793867523088,
+      "tag": "0000_stale_gorilla_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1794201670005,
+      "tag": "0001_slippery_monster_badoon",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1794209366127,
+      "tag": "0002_sudden_magik",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1794330850199,
+      "tag": "0003_little_lockjaw",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1794369900488,
+      "tag": "0004_tricky_thor_girl",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1794463762808,
+      "tag": "0005_complex_marvel_zombies",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1794498930096,
+      "tag": "0006_fair_hairball",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "5",
+      "when": 1794499778435,
+      "tag": "0007_slim_sister_grimm",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "5",
+      "when": 1794500000000,
+      "tag": "0008_mandatory_message_spacing",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "5",
+      "when": 1794553969000,
+      "tag": "0009_repair_message_spacing",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "5",
+      "when": 1794554867088,
+      "tag": "0010_dusty_miek",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "5",
+      "when": 1794556000000,
+      "tag": "0011_repair_device_allocation",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "5",
+      "when": 1794638000000,
+      "tag": "0012_device_install_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "5",
+      "when": 1794638000001,
+      "tag": "0013_reconcile_gateway_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "5",
+      "when": 1794640000000,
+      "tag": "0014_remove_sim_daily_cap",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "5",
+      "when": 1794640000002,
+      "tag": "0015_campaign_message_variations",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "5",
+      "when": 1794726056000,
+      "tag": "0016_campaign_send_window",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "5",
+      "when": 1794727000000,
+      "tag": "0017_campaign_send_window_enabled",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "5",
+      "when": 1794727000001,
+      "tag": "0018_zero_campaign_pacing_defaults",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "5",
+      "when": 1794800000000,
+      "tag": "0019_abuse_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "5",
+      "when": 1794890000000,
+      "tag": "0020_contact_consent",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "5",
+      "when": 1794980000000,
+      "tag": "0021_sms_integration_keys",
+      "breakpoints": true
+    }
+  ]
+}

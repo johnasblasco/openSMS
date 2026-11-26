@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect your phone · OpenSMS</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f5ef;color:#173d37;margin:0;font:17px/1.55 system-ui,sans-serif}main{max-width:690px;margin:5vh auto;padding:24px}header{font-weight:750;color:#216f57}h1{font-size:clamp(32px,6vw,48px);line-height:1.08;margin:24px 0 10px}section{background:white;border:1px solid #ccd8ce;border-radius:16px;padding:clamp(18px,4vw,32px);margin:22px 0}h2{margin-top:0;font-size:24px}label{display:block;font-weight:600;margin:14px 0}input,select,textarea,button{font:inherit;padding:10px;border-radius:7px}input,select,textarea{display:block;width:100%;border:1px solid #81968d}button{background:#145a46;color:white;border:0;cursor:pointer;margin:5px 4px 5px 0}button:disabled{opacity:.55}a{color:#145a46}#notice{font-weight:600}img{width:210px;max-width:100%}[hidden]{display:none!important}summary{cursor:pointer}textarea{min-height:100px}
+</style><main><header>OpenSMS</header><h1>Connect your phone to your app</h1><p>Use your own SIM to send messages. Have your Android gateway phone nearby.</p>
+<p id="offline" hidden>To start setup, open <strong>/connect</strong> on your deployed OpenSMS server. Sign in or create an account, choose your clinic, and scan the pairing QR with the Android gateway app. Select the SIM and choose Create app key. Give the resulting settings to the developer of your dental app.</p>
+<section id="account"><h2>Sign in to your workspace</h2><form id="signin"><label>Email<input id="email" type="email" autocomplete="username" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label><label id="nameLabel" hidden>Your name<input id="person"></label><button id="submitAccount">Sign in</button> <button type="button" id="toggle">Create an account</button></form></section>
+<section id="setup" hidden><h2>Choose your sending line</h2><label>Workspace<select id="workspace"></select></label><form id="createSpace" hidden><label>Workspace name<input id="spaceName" required placeholder="e.g. Riverside Dental"></label><button>Create workspace</button></form><div id="phones" hidden><label>Phone and SIM<select id="line"></select></label><button id="issue">Create app key</button><button id="pair">Pair a phone</button><button id="refresh">Refresh phones</button><div id="scan" hidden><p>Open the gateway app on your Android phone and scan this code within 10 minutes. Then select <strong>Refresh phones</strong>.</p><img id="qr" alt="Phone pairing QR code"></div></div></section>
+<section id="done" hidden><h2>Your app connection</h2><p>Save these two settings in your app’s backend. The key is shown here once. Anyone with it can send and read SMS on this line.</p><label>Backend settings<textarea id="settings" readonly></textarea></label><button id="copy">Copy settings</button><p id="keyId"></p><p>Give your developer the API reference below to wire up sending and replies.</p></section>
+<p role="status" aria-live="polite" id="notice"></p><a id="ref" href="connect-reference.html">Developer reference and test message example</a></main>
+<script type="module">
+const el=id=>document.getElementById(id)
+const local=location.protocol==='file:'
+el('offline').hidden=!local
+el('account').hidden=local
+if(!local) el('ref').href='/connect/reference'
+let owner='', registering=false
+async function api(path,body){
+ const response=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(owner?{Authorization:'Bearer '+owner}:{})},...(body?{body:JSON.stringify(body)}:{})})
+ const data=await response.json().catch(()=>({}))
+ if(!response.ok) throw Error(data.message || 'Request failed ('+response.status+'). Please try again.')
+ return data
+}
+function action(id,event,fn){el(id).addEventListener(event,async e=>{
+ e.preventDefault()
+ const controls=[...document.querySelectorAll('button,select')].filter(x=>!x.disabled)
+ controls.forEach(x=>x.disabled=true)
+ el('notice').textContent=''
+ try{await fn()}catch(error){el('notice').textContent=error.message}finally{controls.forEach(x=>x.disabled=false);el('issue').disabled=!el('line').value}
+})}
+async function phones(){
+ const ws=el('workspace').value
+ el('line').replaceChildren();el('scan').hidden=true
+ el('phones').hidden=!ws;el('createSpace').hidden=!!ws
+ if(!ws)return
+ const {devices}=await api('devices?workspaceId='+encodeURIComponent(ws))
+ for(const d of devices)for(const sim of d.sims.filter(s=>s.present && !s.paused)){
+ el('line').add(new Option((d.name||d.model||'Phone')+' · SIM '+sim.slot+(sim.carrier?' · '+sim.carrier:''),d.id+'/'+sim.slot))
+ }
+ if(!el('line').value)el('notice').textContent='No active SIM yet. Pair your phone, or open the gateway app and refresh.'
+}
+async function spaces(){
+ const {ownedWorkspaces}=await api('workspaces')
+ el('workspace').replaceChildren(...ownedWorkspaces.map(w=>new Option(w.name,w.id)),new Option('Create a workspace…',''))
+ await phones()
+}
+action('toggle','click',async()=>{registering=!registering;el('nameLabel').hidden=!registering;el('person').required=registering;el('submitAccount').textContent=registering?'Create account':'Sign in';el('toggle').textContent=registering?'Use existing account':'Create an account'})
+action('signin','submit',async()=>{
+ const credentials={email:el('email').value.trim(),password:el('password').value}
+ if(registering)await api('auth/register',{...credentials,name:el('person').value.trim()})
+ owner=(await api('auth/login',credentials)).token
+ await spaces();el('password').value='';el('account').hidden=true;el('setup').hidden=false
+})
+action('workspace','change',phones)
+action('createSpace','submit',async()=>{const {workspace}=await api('workspaces',{name:el('spaceName').value.trim()});el('workspace').add(new Option(workspace.name,workspace.id),0);el('workspace').value=workspace.id;await phones()})
+action('refresh','click',phones)
+action('pair','click',async()=>{const data=await api('devices/pairing/generate',{workspaceId:el('workspace').value});el('qr').src=data.qrImage;el('scan').hidden=false})
+action('issue','click',async()=>{const [deviceId,slot]=el('line').value.split('/');const {key,id}=await api('v1/sms/keys',{workspaceId:el('workspace').value,deviceId,simSlot:Number(slot)});el('settings').value='OPENSMS_URL='+location.origin+'\nOPENSMS_KEY='+key;el('keyId').textContent='Key ID for revocation: '+id;el('setup').hidden=true;el('done').hidden=false})
+action('copy','click',async()=>{await navigator.clipboard.writeText(el('settings').value);el('notice').textContent='Settings copied.'})
+</script></html>
