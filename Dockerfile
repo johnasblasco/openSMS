@@ -64,7 +64,7 @@ ENTRYPOINT ["dumb-init", "--"]
 
 # This image is deployed behind Coolify's private-network proxy. Override with
 # an empty value for direct Docker access (as docker-compose.yml does).
-ENV TRUSTED_PROXY_HOSTS=coolify-proxy
+ENV DEFAULT_COOLIFY_PROXY_HOST=coolify-proxy
 
 # Migrate before opening the HTTP listener; a failure leaves the old rollout healthy.
 CMD ["node", "scripts/start.mjs"]

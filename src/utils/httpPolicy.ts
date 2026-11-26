@@ -8,7 +8,11 @@ const resolveHost: Resolver = hostname => lookup(hostname, { all: true })
 export async function configureProxy(app: Express, env = process.env, resolve: Resolver = resolveHost) {
   const cidrs = (env.TRUSTED_PROXIES || '').split(',').map(s => s.trim()).filter(Boolean)
   if (cidrs.length) { app.set('trust proxy', cidrs); return () => {} }
-  const hosts = (env.TRUSTED_PROXY_HOSTS || '').split(',').map(s => s.trim()).filter(Boolean)
+  if (env.RENDER === 'true' && !env.TRUSTED_PROXY_HOSTS?.trim()) {
+    app.set('trust proxy', 1)
+    return () => {}
+  }
+  const hosts = (env.TRUSTED_PROXY_HOSTS ?? env.DEFAULT_COOLIFY_PROXY_HOST ?? '').split(',').map(s => s.trim()).filter(Boolean)
   if (!hosts.length) { app.set('trust proxy', false); return () => {} }
   const refresh = async () => {
     const addresses = (await Promise.all(hosts.map(resolve))).flat().map(row => row.address)
