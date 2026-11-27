@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { Router } from 'express'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
-import { db, gatewayDb } from '../db/index.js'
+import { db, gatewayDb, gatewayPool } from '../db/index.js'
 import { conversations, devices, inboundMessages, jobs, workspaces, smsIntegrationKeys } from '../db/schema.js'
 import { sendMessage } from '../controllers/conversation.controller.js'
 import { accountLimits } from '../middleware/abuse.middleware.js'
@@ -71,6 +71,7 @@ router.use(async (req: AuthRequest, res, next) => {
       .where(and(eq(devices.workspaceId, route.workspaceId), eq(devices.id, route.deviceId), isNull(devices.removedAt)))
     if (!binding || (stored && binding.owner !== stored.ownerId)) return res.sendStatus(403)
     req.userId = binding.owner
+    res.locals.dental = token.startsWith('dental_')
     res.locals.smsRoute = route
     return accountLimits(req, res, next)
   } catch (error) { next(error) }
@@ -110,6 +111,30 @@ router.get('/inbox', async (req, res, next) => {
   const route = routeSchema.parse(res.locals.smsRoute)
   const limit = Number(req.query.limit || 50)
   try {
+    const line = res.locals.smsRoute.id && (await gatewayPool.query(
+      'SELECT id,missing_slot FROM dental_lines WHERE key_id=$1 AND revoked_at IS NULL',[res.locals.smsRoute.id])).rows[0]
+    if (res.locals.dental && !line) return res.sendStatus(401)
+    if (line) {
+      const cursor = req.query.cursor
+      let position = '0'
+      if (cursor !== undefined) {
+        if (typeof cursor !== 'string' || cursor.length > 128) return res.sendStatus(400)
+        const [id,pos,...rest] = Buffer.from(cursor,'base64url').toString().split('/')
+        if (id !== line.id || rest.length || !/^[0-9]{1,18}$/.test(pos)) return res.sendStatus(400)
+        position = pos
+      }
+      const {rows} = await gatewayPool.query(
+        'SELECT f.position,m.id,m.from_number,m.body,m.received_at AS "receivedAt",m.sim_slot AS "simSlot" FROM dental_inbox f JOIN inbound_messages m ON m.id=f.message_id WHERE f.line_id=$1 AND f.position>$2 ORDER BY f.position LIMIT $3',
+        [line.id,position,limit+1])
+      const page=rows.slice(0,limit)
+      const messages=page.map(({position,from_number,...m})=>{
+        const number=String(from_number).replace(/[ ()-]/g,'')
+        const fromNumber=/^09[0-9]{9}$/.test(number)?'+63'+number.slice(1):/^639[0-9]{9}$/.test(number)?'+'+number:number
+        return {...m,fromNumber}
+      })
+      return res.json({messages,hasMore:rows.length>limit,nextCursor:Buffer.from(line.id+'/'+(page.at(-1)?.position ?? position)).toString('base64url'),
+        syncIssue:line.missing_slot?'missing_sim_slot':null})
+    }
     const messages = await db.query.inboundMessages.findMany({ where: and(eq(inboundMessages.workspaceId, route.workspaceId),
       eq(inboundMessages.deviceId, route.deviceId), eq(inboundMessages.simSlot, route.simSlot)),
       columns: { id: true, fromNumber: true, body: true, receivedAt: true },

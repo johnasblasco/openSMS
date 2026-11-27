@@ -1,3 +1,4 @@
+import dentalRoutes from './routes/dental.routes.js'
 import { resolve } from 'node:path'
 import smsIntegrationRoutes from './routes/sms-integration.routes.js'
 import { configureProxy, corsPolicy } from './utils/httpPolicy.js'
@@ -38,6 +39,7 @@ app.use(express.urlencoded({ extended: true }))
 app.use('/api', requestBounds, publicLimits)
 
 // Routes
+app.use('/api/v1/integrations/dental', dentalRoutes)
 app.use('/api/v1/sms', smsIntegrationRoutes)
 app.use('/api/auth', authRoutes)
 app.use('/api/users', userRoutes)
@@ -59,6 +61,7 @@ app.use('/api/v1/devices', deviceAuthRoutes) // Device auth: /exchange, /token/r
 app.use('/api/v1/gateway', gatewayRoutes) // Gateway: /jobs/claim, /jobs/ack, /sync-*, /heartbeat
 
 app.get('/connect', (_req, res) => res.sendFile(resolve('docs/connect.html')))
+app.get('/connect/clinic', (_req, res) => res.sendFile(resolve('docs/connect-clinic.html')))
 app.get('/connect/reference', (_req, res) => res.sendFile(resolve('docs/connect-reference.html')))
 
 // Health check

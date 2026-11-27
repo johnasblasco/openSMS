@@ -19,7 +19,7 @@ import {
   subscriptions,
   conversationMessages,
 } from '../db/schema.js'
-import { eq, and, or, sql, inArray, lte, isNull, asc } from 'drizzle-orm'
+import { eq, and, or, sql, inArray, gt, lte, isNull, asc } from 'drizzle-orm'
 import jwt from 'jsonwebtoken'
 import crypto from 'crypto'
 import { createWorkspaceDeviceUnderLimit, WorkspaceDeviceLimitError } from '../services/workspace-device-limit.service.js'
@@ -182,6 +182,11 @@ export const exchangePairingCode = async (req: Request, res: Response) => {
         })
       }
     }
+
+    const claimed = await db.update(pairingCodes).set({ usedAt: new Date() })
+      .where(and(eq(pairingCodes.id, pairingRecord.id), isNull(pairingCodes.usedAt), gt(pairingCodes.expiresAt, new Date())))
+      .returning({ id: pairingCodes.id })
+    if (!claimed.length) return res.status(410).json({ message: 'Pairing code used or expired' })
 
     // Create or update device
     let device: any
@@ -735,6 +740,11 @@ export const syncInboundMessages = async (req: Request, res: Response) => {
         })
 
         if (existingMsg) {
+          if (existingMsg.workspaceId === device.workspaceId && existingMsg.deviceId === device.id &&
+              existingMsg.simSlot === null && (sim_slot === 1 || sim_slot === 2) &&
+              existingMsg.fromNumber === from && existingMsg.body === body) {
+            await tx.update(inboundMessages).set({ simSlot: sim_slot }).where(eq(inboundMessages.id, existingMsg.id))
+          }
           return // Already processed
         }
 
@@ -817,7 +827,7 @@ export const syncInboundMessages = async (req: Request, res: Response) => {
 
     res.status(200).json({ message: 'Inbound messages synced successfully' })
   } catch (error) {
-    console.error('Sync inbound messages error:', error)
+    console.error('Inbound message synchronization failed')
     res.status(500).json({ error: 'Internal server error' })
   }
 }
@@ -1030,3 +1040,4 @@ export const heartbeat = async (req: Request, res: Response) => {
     res.status(500).json({ error: 'Internal server error' })
   }
 }
+

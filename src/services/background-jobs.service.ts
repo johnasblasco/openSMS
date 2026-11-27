@@ -63,7 +63,7 @@ export const cleanupExpiredPairingCodes = async (): Promise<number> => {
   try {
     const result = await db
       .delete(pairingCodes)
-      .where(lte(pairingCodes.expiresAt, new Date()))
+      .where(and(lte(pairingCodes.expiresAt, new Date()), sql`NOT EXISTS (SELECT 1 FROM dental_pairings dp WHERE dp.id = ${pairingCodes.id})`))
       .returning()
 
     if (result.length > 0) {

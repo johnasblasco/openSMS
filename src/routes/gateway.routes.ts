@@ -20,7 +20,7 @@ router.post('/jobs/ack', idempotency({ required: false }), acknowledgeJobs)
 
 // Status and message sync (requires device auth token + idempotency)
 router.post('/sync-outbound-status', idempotency({ required: false }), syncOutboundStatus)
-router.post('/sync-inbound-messages', idempotency({ required: false }), syncInboundMessages)
+router.post('/sync-inbound-messages', syncInboundMessages)
 
 // Heartbeat (requires device auth token)
 router.post('/heartbeat', heartbeat)

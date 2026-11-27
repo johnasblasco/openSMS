@@ -140,35 +140,6 @@ export const exchangePairingCode = async (req: Request, res: Response) => {
 
     // Check if already used
     if (pairing.usedAt) {
-      // If idempotency key matches, return same device
-      if (pairing.deviceId) {
-        const existingDevice = await db.query.devices.findFirst({
-          where: and(eq(devices.id, pairing.deviceId), isNull(devices.removedAt)),
-        })
-
-        if (existingDevice) {
-          // Get existing tokens
-          const tokens = await db.query.deviceTokens.findFirst({
-            where: eq(deviceTokens.deviceId, existingDevice.id),
-            orderBy: (deviceTokens, { desc }) => [desc(deviceTokens.createdAt)],
-          })
-
-          const workspace = await db.query.workspaces.findFirst({
-            where: eq(workspaces.id, existingDevice.workspaceId),
-          })
-
-          return res.status(200).json({
-            device_id: existingDevice.id,
-            workspace: {
-              id: workspace!.id,
-              name: workspace!.name,
-            },
-            access_token: tokens?.accessToken,
-            refresh_token: tokens?.refreshToken,
-          })
-        }
-      }
-
       return res.status(410).json({ 
         message: 'Code already used',
         code: 'CODE_ALREADY_USED'
@@ -204,6 +175,11 @@ export const exchangePairingCode = async (req: Request, res: Response) => {
           orderBy: (devices, { desc }) => [desc(devices.createdAt)],
         })
       : undefined
+
+    const claimed = await db.update(pairingCodes).set({ usedAt: new Date() })
+      .where(and(eq(pairingCodes.id, pairing.id), isNull(pairingCodes.usedAt), gt(pairingCodes.expiresAt, new Date())))
+      .returning({ id: pairingCodes.id })
+    if (!claimed.length) return res.status(410).json({ message: 'Pairing code used or expired' })
 
     let deviceToUse
 
@@ -392,6 +368,7 @@ export const getPairingStatus = async (req: AuthRequest, res: Response) => {
     }
 
     const isExpired = new Date() > pairing.expiresAt
+    if (!(await canAccessWorkspace(pairing.workspaceId, req.userId!))) return res.sendStatus(404)
     const isUsed = !!pairing.usedAt
 
     let device = null

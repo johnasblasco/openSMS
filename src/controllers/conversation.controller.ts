@@ -359,6 +359,7 @@ export const sendMessage = async (req: AuthRequest, res: Response) => {
     const recipient = await db.query.contacts.findFirst({
       where: and(eq(contacts.workspaceId, conversation.workspaceId), conversation.contactId ? eq(contacts.id, conversation.contactId) : eq(contacts.phoneNumber, conversation.phoneNumber)),
     })
+    if (res.locals.dental && recipient?.consentStatus === 'opted_out') return res.status(409).json({message:'Recipient opted out.'})
     const personalizationIssue = getMessagePersonalizationIssue(message, recipient ? [recipient] : [{}], workspace.settings)
     if (personalizationIssue) return res.status(400).json(personalizationIssue)
     const personalizedMessage = replacePlaceholders(message, recipient || { phoneNumber: conversation.phoneNumber }, getCompanyName(workspace.settings), getCompanyPhone(workspace.settings))
@@ -376,6 +377,10 @@ export const sendMessage = async (req: AuthRequest, res: Response) => {
         eq(simLimits.simSlot, simSlot), eq(simLimits.present, true), eq(simLimits.paused, false))).limit(1)
     if (!route.length) return res.status(409).json({ message: 'This SIM is unavailable. Review the sending route.' })
     const accepted = await gatewayDb.transaction(async tx => {
+      if (res.locals.dental) {
+        const line = await tx.execute(sql`SELECT id FROM dental_lines WHERE key_id=${res.locals.smsRoute.id} AND revoked_at IS NULL FOR SHARE`)
+        if (!line.rows.length) return false
+      }
       const inserted = await tx.insert(jobs).values({ id: requestId, kind: 'reply', conversationId: id, workspaceId: workspace.id,
         to: conversation.phoneNumber, body: personalizedMessage, assignedDeviceId: deviceId, simSlot }).onConflictDoNothing().returning({ id: jobs.id })
       if (!inserted.length) {
@@ -389,7 +394,7 @@ export const sendMessage = async (req: AuthRequest, res: Response) => {
     if (!accepted) return res.status(409).json({ message: 'Reply request conflicts with another submission.' })
     res.status(202).json({ message: 'Reply queued', id: requestId })
   } catch (error) {
-    console.error('Send message error:', error)
+    console.error('Failed to queue conversation message')
     res.status(500).json({ message: 'Failed to send message' })
   }
 }
