@@ -356,6 +356,8 @@ For questions or issues, contact the development team.
 
 Open **/connect** on your OpenSMS server to pair a phone and create an app key. [Developer reference](docs/connect-reference.html)
 
+For a dedicated conversational SMS installation, set `OPENSMS_REPLY_GAP_SECONDS=5` in the OpenSMS backend to shorten the gap between one-to-one replies. The setting accepts whole seconds from 5 to 3600. When unset, OpenSMS uses the SIM's existing reply pacing. Campaign pacing and an already scheduled cooldown still apply. Android job polling and carrier delivery add their own timing.
+
 Pair a gateway phone with the clinic's OpenSMS workspace and select its active SIM. Give each clinic a dedicated workspace and sending line. An integration can read incoming SMS for its entire configured line, including messages started outside the dental app. Replies for which Android reports no SIM slot are excluded from the integration inbox.
 
 Anyone can register through `POST /api/auth/register` and sign in through `POST /api/auth/login`. The public `GET /api/v1/sms` endpoint lists the onboarding routes. Create a workspace and pair your own phone. As its owner, use your login bearer token to call `POST /api/v1/sms/keys` with JSON containing `workspaceId`, `deviceId`, and `simSlot` (1 or 2). Save the returned `key` and `id`. To disconnect one app, call `DELETE /api/v1/sms/keys/{id}` with your owner token. Each app can have a separate key. Existing operator-configured credentials remain supported.

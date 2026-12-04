@@ -9,7 +9,7 @@ import { join, resolve, sep, basename } from 'node:path'
 import { WebSocketServer, WebSocket } from 'ws'
 import { neonConfig } from '@neondatabase/serverless'
 import { migrate } from 'drizzle-orm/neon-serverless/migrator'
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 
 // Run only against an explicitly supplied disposable LOCAL database. A tiny
 // WebSocket-to-TCP bridge exercises the production Neon transaction driver.
@@ -229,6 +229,27 @@ test('gateway spacing with real PostgreSQL transactions', { skip: !process.env.T
       assert.equal((await claimPacedJobs(f.device, 3, 5)).length, 0)
       await elapse(f.device.id, f.campaign.id, 121)
       assert.equal((await claimPacedJobs(f.device, 3, 5))[0].kind, 'reply')
+    })
+    await t.test('a configured five-second reply gap shortens consecutive one-to-one sends', async () => {
+      const previous = process.env.OPENSMS_REPLY_GAP_SECONDS
+      process.env.OPENSMS_REPLY_GAP_SECONDS = '5'
+      try {
+        const f = await fixture()
+        await addJob(f, 1, { kind: 'reply', campaignId: null })
+        const [first] = await claimPacedJobs(f.device, 0, 5)
+        await status(f.device, first.id, 'sent')
+        const limit = await gatewayDb.query.simLimits.findFirst({ where: and(eq(simLimits.deviceId, f.device.id), eq(simLimits.simSlot, 1)) })
+        const finished = await gatewayDb.query.jobs.findFirst({ where: eq(jobs.id, first.id) })
+        assert.equal(limit!.nextSendAt!.getTime() - finished!.attemptFinishedAt!.getTime(), 5000)
+        await addJob(f, 1, { kind: 'reply', campaignId: null })
+        await elapse(f.device.id, f.campaign.id, 4)
+        assert.equal((await claimPacedJobs(f.device, 0, 5)).length, 0)
+        await elapse(f.device.id, f.campaign.id, 6)
+        assert.equal((await claimPacedJobs(f.device, 0, 5)).length, 1)
+      } finally {
+        if (previous === undefined) delete process.env.OPENSMS_REPLY_GAP_SECONDS
+        else process.env.OPENSMS_REPLY_GAP_SECONDS = previous
+      }
     })
     await t.test('configured 10-second campaign gap overrides SIM defaults, including failures and rests', async () => {
       const f = await fixture()

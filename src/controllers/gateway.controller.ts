@@ -1,7 +1,7 @@
 import { getCampaignGap } from '../utils/campaignPacing.js'
 import { Request, Response } from 'express'
 import { db, gatewayDb } from '../db/index.js'
-import { claimPacedJobs, lockSendingWorkspace, normalizeSimGaps, resetDeviceDay } from '../services/gateway-pacing.service.js'
+import { claimPacedJobs, configuredReplyGapSeconds, lockSendingWorkspace, normalizeSimGaps, resetDeviceDay } from '../services/gateway-pacing.service.js'
 import {
   devices,
   deviceTokens,
@@ -682,7 +682,7 @@ export const syncOutboundStatus = async (req: Request, res: Response) => {
         if (firstCompletion || firstSuccess) {
           const simLimit = await db.query.simLimits.findFirst({ where: and(eq(simLimits.deviceId, device.id), eq(simLimits.simSlot, job.simSlot || 1)) })
           const campaign = job.campaignId ? await db.query.campaigns.findFirst({ where: eq(campaigns.id, job.campaignId) }) : undefined
-          const gap = campaign ? getCampaignGap(campaign) : Math.max(simLimit?.minGapS || 1, 20)
+          const gap = campaign ? getCampaignGap(campaign) : configuredReplyGapSeconds() ?? Math.max(simLimit?.minGapS || 1, 20)
           const failures = normalizedStatus === 'failed' ? (simLimit?.consecutiveFailures || 0) + 1
             : normalizedStatus === 'unknown' ? Math.max(3, simLimit?.consecutiveFailures || 0) : 0
           await db.update(simLimits).set({

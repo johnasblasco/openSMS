@@ -24,7 +24,13 @@ export function normalizeSimGaps(currentMin: number, currentMax: number, reporte
   return { minGapS, maxGapS: Math.max(minGapS, currentMax, valid(reportedMax) ? reportedMax as number : 0) }
 }
 
+export function configuredReplyGapSeconds(): number | null {
+  const seconds = Number(process.env.OPENSMS_REPLY_GAP_SECONDS);
+  return Number.isInteger(seconds) && seconds >= 5 && seconds <= 3600 ? seconds : null;
+}
+
 export async function claimPacedJobs(device: { id: string; workspaceId: string }, campaignLimit: number, replyLimit: number) {
+  const replyGap = configuredReplyGapSeconds();
   return gatewayDb.transaction(async tx => {
     await lockSendingWorkspace(tx, device.workspaceId)
     await resetDeviceDay(tx, device.id)
@@ -75,7 +81,7 @@ export async function claimPacedJobs(device: { id: string; workspaceId: string }
                   <= timezone('UTC', clock_timestamp()))
             ELSE
               (limits.last_sent_at IS NULL OR
-                limits.last_sent_at + GREATEST(1, limits.min_gap_s) * interval '1 second' <= timezone('UTC', clock_timestamp()))
+                limits.last_sent_at + COALESCE(${replyGap}::integer, GREATEST(1, limits.min_gap_s)) * interval '1 second' <= timezone('UTC', clock_timestamp()))
               AND (limits.next_send_at IS NULL OR limits.next_send_at <= timezone('UTC', clock_timestamp()))
             END)`,
           // Only the first unfinished recipient of a campaign can advance,

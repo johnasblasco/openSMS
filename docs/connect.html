@@ -1,60 +1,615 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect your phone · OpenSMS</title>
-<style>
-*{box-sizing:border-box}body{background:#f2f5ef;color:#173d37;margin:0;font:17px/1.55 system-ui,sans-serif}main{max-width:690px;margin:5vh auto;padding:24px}header{font-weight:750;color:#216f57}h1{font-size:clamp(32px,6vw,48px);line-height:1.08;margin:24px 0 10px}section{background:white;border:1px solid #ccd8ce;border-radius:16px;padding:clamp(18px,4vw,32px);margin:22px 0}h2{margin-top:0;font-size:24px}label{display:block;font-weight:600;margin:14px 0}input,select,textarea,button{font:inherit;padding:10px;border-radius:7px}input,select,textarea{display:block;width:100%;border:1px solid #81968d}button{background:#145a46;color:white;border:0;cursor:pointer;margin:5px 4px 5px 0}button:disabled{opacity:.55}a{color:#145a46}#notice{font-weight:600}img{width:210px;max-width:100%}[hidden]{display:none!important}summary{cursor:pointer}textarea{min-height:100px}
-</style><main><header>OpenSMS</header><h1>Connect your phone to your app</h1><p>Use your own SIM to send messages. Have your Android gateway phone nearby.</p>
-<p id="offline" hidden>To start setup, open <strong>/connect</strong> on your deployed OpenSMS server. Sign in or create an account, choose your clinic, and scan the pairing QR with the Android gateway app. Select the SIM and choose Create app key. Give the resulting settings to the developer of your dental app.</p>
-<p>Using the dental app? <a id="clinicHelp" href="connect-clinic.html">Connect your phone from Dental Messages</a>.</p><section id="account"><h2>Sign in to your workspace</h2><form id="signin"><label>Email<input id="email" type="email" autocomplete="username" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label><label id="nameLabel" hidden>Your name<input id="person"></label><button id="submitAccount">Sign in</button> <button type="button" id="toggle">Create an account</button></form></section>
-<section id="setup" hidden><h2>Choose your sending line</h2><label>Workspace<select id="workspace"></select></label><form id="createSpace" hidden><label>Workspace name<input id="spaceName" required placeholder="e.g. Riverside Dental"></label><button>Create workspace</button></form><div id="phones" hidden><label>Phone and SIM<select id="line"></select></label><button id="issue">Create app key</button><button id="pair">Pair a phone</button><button id="refresh">Refresh phones</button><div id="scan" hidden><p>Open the gateway app on your Android phone and scan this code within 10 minutes. Then select <strong>Refresh phones</strong>.</p><img id="qr" alt="Phone pairing QR code"></div></div></section>
-<section id="done" hidden><h2>Your app connection</h2><p>Save these two settings in your app’s backend. The key is shown here once. Anyone with it can send and read SMS on this line.</p><label>Backend settings<textarea id="settings" readonly></textarea></label><button id="copy">Copy settings</button><p id="keyId"></p><p>Give your developer the API reference below to wire up sending and replies.</p></section>
-<p role="status" aria-live="polite" id="notice"></p><a id="ref" href="connect-reference.html">Developer reference and test message example</a></main>
-<script type="module">
-const el=id=>document.getElementById(id)
-const local=location.protocol==='file:'
-el('offline').hidden=!local
-el('account').hidden=local
-if(!local){el('ref').href='/connect/reference';el('clinicHelp').href='/connect/clinic'}
-let owner='', registering=false
-async function api(path,body){
- const response=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(owner?{Authorization:'Bearer '+owner}:{})},...(body?{body:JSON.stringify(body)}:{})})
- const data=await response.json().catch(()=>({}))
- if(!response.ok) throw Error(data.message || 'Request failed ('+response.status+'). Please try again.')
- return data
-}
-function action(id,event,fn){el(id).addEventListener(event,async e=>{
- e.preventDefault()
- const controls=[...document.querySelectorAll('button,select')].filter(x=>!x.disabled)
- controls.forEach(x=>x.disabled=true)
- el('notice').textContent=''
- try{await fn()}catch(error){el('notice').textContent=error.message}finally{controls.forEach(x=>x.disabled=false);el('issue').disabled=!el('line').value}
-})}
-async function phones(){
- const ws=el('workspace').value
- el('line').replaceChildren();el('scan').hidden=true
- el('phones').hidden=!ws;el('createSpace').hidden=!!ws
- if(!ws)return
- const {devices}=await api('devices?workspaceId='+encodeURIComponent(ws))
- for(const d of devices)for(const sim of d.sims.filter(s=>s.present && !s.paused)){
- el('line').add(new Option((d.name||d.model||'Phone')+' · SIM '+sim.slot+(sim.carrier?' · '+sim.carrier:''),d.id+'/'+sim.slot))
- }
- if(!el('line').value)el('notice').textContent='No active SIM yet. Pair your phone, or open the gateway app and refresh.'
-}
-async function spaces(){
- const {ownedWorkspaces}=await api('workspaces')
- el('workspace').replaceChildren(...ownedWorkspaces.map(w=>new Option(w.name,w.id)),new Option('Create a workspace…',''))
- await phones()
-}
-action('toggle','click',async()=>{registering=!registering;el('nameLabel').hidden=!registering;el('person').required=registering;el('submitAccount').textContent=registering?'Create account':'Sign in';el('toggle').textContent=registering?'Use existing account':'Create an account'})
-action('signin','submit',async()=>{
- const credentials={email:el('email').value.trim(),password:el('password').value}
- if(registering)await api('auth/register',{...credentials,name:el('person').value.trim()})
- owner=(await api('auth/login',credentials)).token
- await spaces();el('password').value='';el('account').hidden=true;el('setup').hidden=false
-})
-action('workspace','change',phones)
-action('createSpace','submit',async()=>{const {workspace}=await api('workspaces',{name:el('spaceName').value.trim()});el('workspace').add(new Option(workspace.name,workspace.id),0);el('workspace').value=workspace.id;await phones()})
-action('refresh','click',phones)
-action('pair','click',async()=>{const data=await api('devices/pairing/generate',{workspaceId:el('workspace').value});el('qr').src=data.qrImage;el('scan').hidden=false})
-action('issue','click',async()=>{const [deviceId,slot]=el('line').value.split('/');const {key,id}=await api('v1/sms/keys',{workspaceId:el('workspace').value,deviceId,simSlot:Number(slot)});el('settings').value='OPENSMS_URL='+location.origin+'\nOPENSMS_KEY='+key;el('keyId').textContent='Key ID for revocation: '+id;el('setup').hidden=true;el('done').hidden=false})
-action('copy','click',async()=>{await navigator.clipboard.writeText(el('settings').value);el('notice').textContent='Settings copied.'})
-</script></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Connect an app · OpenSMS</title>
+  <style>
+
+    :root {
+      color-scheme: light;
+      --ink: #1f1933;
+      --muted: #59536c;
+      --accent: #5532b7;
+      --accent-dark: #422297;
+      --line: #ded9ea;
+      --paper: #fff;
+      font: 16px/1.55 system-ui, sans-serif;
+      background: #f5f3fa;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); }
+    h1, h2, p { margin: 0; }
+    a { color: var(--accent); text-underline-offset: .2em; }
+    :focus-visible { outline: 3px solid #865de2; outline-offset: 3px; }
+    [hidden] { display: none !important; }
+
+    .site-bar {
+      background: var(--paper);
+      border-bottom: 1px solid #e6e1ef;
+    }
+
+    .bar-inner {
+      max-width: 78rem;
+      margin-inline: auto;
+      padding: .85rem clamp(1rem, 4vw, 2.25rem);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: .65rem 1rem;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: .65rem;
+      font-weight: 800;
+      letter-spacing: -.04em;
+      font-size: 1.25rem;
+    }
+
+    .brand-mark {
+      position: relative;
+      display: grid;
+      width: 2.15rem;
+      aspect-ratio: 1;
+      place-items: center;
+      border-radius: .65rem;
+      background: var(--accent);
+    }
+
+    .brand-mark::before {
+      content: "";
+      width: .93rem;
+      height: .68rem;
+      border: 2px solid #fff;
+      border-radius: .23rem .23rem .23rem .06rem;
+    }
+
+    .brand-mark::after {
+      content: "";
+      position: absolute;
+      width: .45rem;
+      height: 2px;
+      border-radius: 1px;
+      background: #fff;
+    }
+
+    .header-link {
+      display: inline-flex;
+      align-items: center;
+      gap: .55rem;
+      padding: .45rem .7rem;
+      border: 1px solid var(--line);
+      border-radius: .55rem;
+      text-decoration: none;
+      font-size: .85rem;
+      font-weight: 680;
+    }
+
+    .header-link:hover { background: #f2ebff; }
+
+    main {
+      max-width: 78rem;
+      margin-inline: auto;
+      padding: clamp(1rem, 4vw, 3.15rem) clamp(1rem, 4vw, 2.25rem) 1.75rem;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, .94fr) minmax(0, 1.06fr);
+      align-items: stretch;
+      background: var(--paper);
+      border: 1px solid #e5deef;
+      border-radius: 1.55rem;
+      box-shadow: 0 18px 45px #28204012;
+    }
+
+    .intro {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: clamp(1.35rem, 4vw, 3.45rem);
+      border-radius: 1.5rem 0 0 1.5rem;
+      background:
+        radial-gradient(ellipse at 100% 100%, #413071, transparent 63%),
+        #261c45;
+      color: #fff;
+    }
+
+    h1 {
+      max-width: 13ch;
+      font-size: clamp(2rem, 1.25rem + 2.9vw, 3.45rem);
+      line-height: 1.06;
+      letter-spacing: -.05em;
+    }
+
+    h2 {
+      font-size: clamp(1.35rem, 1.1rem + .65vw, 1.75rem);
+      font-weight: 760;
+      letter-spacing: -.025em;
+      line-height: 1.22;
+    }
+
+    .intro-copy { margin-top: .9rem; color: #e0d8f4; max-width: 36ch; }
+    .setup-path { list-style: none; padding: 0; margin: 1.65rem 0; display: grid; gap: .35rem; }
+    .setup-path li { display: flex; align-items: center; gap: .75rem; min-width: 0; padding: .55rem .65rem; border: 1px solid transparent; border-radius: .65rem; color: #ded6f3; font-size: .89rem; font-weight: 640; }
+    .setup-path [aria-current="step"] { background: #fff2; border-color: #d4c2ff49; color: #fff; }
+    .step-marker { flex: none; display: grid; place-items: center; width: 1.65rem; aspect-ratio: 1; border: 1px solid #e8deff69; border-radius: .45rem; font-size: .76rem; }
+    [aria-current="step"] .step-marker { background: #e3d5ff; border-color: #e3d5ff; color: #35215d; }
+
+    .workspace {
+      min-width: 0;
+      display: grid;
+      align-content: center;
+      padding: clamp(1.25rem, 4.2vw, 3.7rem);
+    }
+
+    .card { min-width: 0; width: 100%; max-width: 34rem; margin-inline: auto; }
+    .stack { display: grid; gap: 1rem; }
+    .card.stack { gap: 1.3rem; }
+    .stack-sm { display: grid; gap: .7rem; }
+    .panel-heading { display: grid; gap: .45rem; }
+    .subtext, .help, .notice { color: var(--muted); font-size: .9rem; }
+    .notice:empty { position: absolute; }
+
+    .notice:not(:empty) {
+      padding: .7rem .85rem;
+      background: #f1ebfc;
+      border-radius: .55rem;
+      color: #442a80;
+    }
+
+    .notice[data-error="true"] { background: #fbeeed; color: #802f39; }
+    .field { display: grid; gap: .38rem; min-width: 0; }
+    label { font-size: .9rem; font-weight: 680; }
+
+    input, select, textarea, button { font: inherit; }
+
+    input, select, textarea {
+      width: 100%;
+      max-width: 100%;
+      min-height: 46px;
+      padding: .58rem .75rem;
+      border: 1px solid #bdb5d0;
+      border-radius: .65rem;
+      background: #fff;
+      color: var(--ink);
+    }
+
+    #settings {
+      min-height: 6rem;
+      resize: vertical;
+      overflow-wrap: anywhere;
+      font: .84rem/1.6 ui-monospace, monospace;
+      background: #f6f1ff;
+      border-color: #d7c7f4;
+    }
+
+    button {
+      min-height: 44px;
+      border: 1px solid transparent;
+      border-radius: .6rem;
+      padding: .55rem .95rem;
+      background: var(--accent);
+      color: #fff;
+      font-size: .89rem;
+      font-weight: 685;
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) { background: var(--accent-dark); }
+    button.secondary { background: #fff; color: var(--accent-dark); border-color: #c8bbdf; }
+    button.secondary:hover:not(:disabled) { background: #f2ebff; }
+    button:disabled { background: #eee9f7; color: #695983; cursor: default; }
+    .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+    #signin .actions > button { flex: 1 1 auto; }
+    .step { padding-top: 1.2rem; border-top: 1px solid #e9e3f1; }
+    details { border: 1px solid var(--line); border-radius: .7rem; padding: .65rem .8rem; background: #faf8fd; }
+    summary { font-size: .9rem; font-weight: 670; color: var(--accent-dark); cursor: pointer; }
+    details[open] > div { margin-top: .7rem; }
+    .device-panel { border: 1px solid var(--line); border-radius: .85rem; background: #fcfaff; padding: 1rem; }
+    .device-panel h3, .key-target { margin: 0; font-size: .98rem; }
+    .device-panel .field { margin-top: .2rem; }
+    .device-panel details { background: #fff; }
+    .device-panel .empty-device { padding: .7rem .8rem; border-radius: .55rem; color: #483566; background: #efe8fa; }
+    .device-panel .empty-device p { margin-top: .22rem; }
+    .pairing-steps { margin: 0; padding-inline-start: 1.3rem; }
+    .pairing-steps li + li { margin-top: .25rem; }
+    .pairing-scan { grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); align-items: center; }
+    .key-target { display: block; color: var(--accent-dark); font-weight: 720; overflow-wrap: anywhere; }
+    .pairing-code { display: block; width: 200px; max-width: 100%; height: auto; aspect-ratio: 1; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: .65rem; }
+    .safe-note { padding: .75rem .85rem; background: #f3eefc; border-radius: .6rem; color: #443561; font-size: .9rem; }
+    .key-id { overflow-wrap: anywhere; }
+    .support-links { margin-top: .95rem; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem 1.1rem; font-size: .84rem; }
+
+    @media (max-width: 46rem) {
+      .layout { grid-template-columns: minmax(0, 1fr); }
+      .intro { border-radius: 1.5rem 1.5rem 0 0; }
+      h1 { max-width: 20ch; }
+      .setup-path { display: flex; flex-wrap: wrap; gap: .3rem; margin: 1rem 0 0; }
+      .setup-path li { gap: .35rem; padding: .25rem .35rem; font-size: .75rem; }
+      .step-marker { width: 1.3rem; border-radius: .35rem; }
+      .support-links { justify-content: flex-start; }
+    }
+    @media (max-width: 26rem) {
+      .pairing-scan { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-bar">
+    <div class="bar-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true"></span>OpenSMS</span>
+      <a class="header-link" href="connect-reference.html" data-reference>API reference <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main>
+    <div class="layout">
+      <header class="intro">
+        <h1>Connect an app to OpenSMS</h1>
+        <p class="intro-copy">Use an Android phone and its SIM to send and receive SMS from your app.</p>
+        <ol class="setup-path" aria-label="App setup progress">
+          <li data-stage="account" aria-current="step"><span class="step-marker" aria-hidden="true">1</span> Sign in</li>
+          <li data-stage="setup"><span class="step-marker" aria-hidden="true">2</span> Choose line &amp; create key</li>
+          <li data-stage="done"><span class="step-marker" aria-hidden="true">3</span> Copy settings</li>
+        </ol>
+      </header>
+      <div class="workspace">
+        <p id="offline" class="card" hidden>Open this page at <strong>/connect</strong> on your OpenSMS server to sign in and create an app key.</p>
+        <section id="account" class="card stack" aria-labelledby="account-title">
+          <div class="panel-heading">
+            <h2 id="account-title">Sign in to OpenSMS</h2>
+            <p class="subtext">Use the account that owns the sending workspace.</p>
+          </div>
+          <form id="signin" class="stack" method="post" action="/connect">
+            <div id="name-field" class="field" hidden>
+              <label for="person">Full name</label>
+              <input id="person" autocomplete="name">
+            </div>
+            <div class="field">
+              <label for="email">Email address</label>
+              <input id="email" type="email" autocomplete="username" required>
+            </div>
+            <div class="field">
+              <label for="password">Password</label>
+              <input id="password" type="password" autocomplete="current-password" required>
+            </div>
+            <div class="actions">
+              <button id="submit-account">Sign in</button>
+              <button type="button" id="toggle" class="secondary">Create an account</button>
+            </div>
+          </form>
+          <p id="account-status" class="notice" role="status"></p>
+        </section>
+        <section id="setup" class="card stack" aria-labelledby="setup-title" hidden>
+          <div class="panel-heading">
+            <h2 id="setup-title" tabindex="-1">Choose a sending line</h2>
+            <p class="subtext">Select the workspace that owns the Android phone you want to use.</p>
+          </div>
+          <div class="field">
+            <label for="workspace">Workspace</label>
+            <select id="workspace"></select>
+          </div>
+          <form id="create-space" class="stack-sm" method="post" action="/connect" hidden>
+            <div class="field">
+              <label for="space-name">New workspace name</label>
+              <input id="space-name" required>
+            </div>
+            <div class="actions"><button>Create workspace</button></div>
+          </form>
+          <div id="phones" class="stack" hidden>
+            <div class="device-panel stack-sm">
+              <h3>Android gateway</h3>
+              <p id="device-loading" class="help" role="status" hidden>Checking phones and SIMs…</p>
+              <div id="retry-device" class="actions" hidden>
+                <button type="button" id="retry-phones" class="secondary">Try loading phones again</button>
+              </div>
+              <div class="field" id="line-picker" hidden>
+                <label for="line">Phone and SIM</label>
+                <select id="line" aria-describedby="line-help"></select>
+                <p class="help" id="line-help">Choose the SIM whose number your app should send and receive texts from.</p>
+              </div>
+              <div id="empty-device" class="empty-device" hidden>
+                <strong>No usable SIM found</strong>
+                <p class="help">Pair a new phone below. If it’s already paired, open the gateway app, check the SIM, then refresh the list.</p>
+              </div>
+              <details id="pairing" hidden>
+                <summary id="pairing-summary">Pair a phone</summary>
+                <div class="stack-sm">
+                  <div class="actions">
+                    <button type="button" id="pair">Generate pairing QR</button>
+                    <button type="button" class="secondary" id="refresh">Refresh phones</button>
+                  </div>
+                  <ol class="pairing-steps help">
+                    <li>Generate a QR code on this screen.</li>
+                    <li>On the Android phone, scan it in the gateway app and allow SMS permissions.</li>
+                    <li>Return here and click <strong>Refresh phones</strong>.</li>
+                  </ol>
+                  <div id="scan" class="stack-sm pairing-scan" hidden>
+                    <img id="qr" class="pairing-code" width="200" height="200" alt="Phone pairing QR code">
+                    <p class="help">Scan this code in the Android gateway app within 10 minutes. After the phone pairs, click <strong>Refresh phones</strong>.</p>
+                  </div>
+                </div>
+              </details>
+            </div>
+            <div id="key-step" class="stack-sm step" hidden>
+              <h2>Create an app key</h2>
+              <p class="subtext">This app will use <strong id="key-target" class="key-target"></strong></p>
+              <div class="actions"><button type="button" id="issue" disabled>Create app key</button></div>
+            </div>
+          </div>
+          <p id="setup-status" class="notice" role="status"></p>
+        </section>
+        <section id="done" class="card stack" aria-labelledby="done-title" hidden>
+          <div class="panel-heading">
+            <h2 id="done-title" tabindex="-1">Add the settings to your app</h2>
+            <p class="subtext" id="selected-line"></p>
+          </div>
+          <div class="safe-note" id="key-help">
+            Copy both lines into your app’s OpenSMS settings or add them to its backend environment. The key is shown once. Keep it private and store it on the server.
+          </div>
+          <div class="field">
+            <label for="settings">OpenSMS connection settings</label>
+            <textarea id="settings" rows="3" readonly spellcheck="false" aria-describedby="key-help"></textarea>
+          </div>
+          <div class="actions">
+            <button type="button" id="copy">Copy settings</button>
+            <button type="button" class="secondary" id="another">Connect another app</button>
+          </div>
+          <p id="done-status" class="notice" role="status"></p>
+          <details>
+            <summary>Developer details</summary>
+            <div class="stack-sm">
+              <p class="help key-id">Key ID for revocation <code id="key-id"></code></p>
+              <a href="connect-reference.html" data-reference>API reference and test request</a>
+            </div>
+          </details>
+        </section>
+      </div>
+    </div>
+    <footer class="support-links">
+      <a href="https://textblast.c8nnect.com/assets/textblast-gateway-Dupmd3kD.apk">Android gateway APK</a>
+      <a id="clinic-help" href="connect-clinic.html">Dental Messages setup</a>
+    </footer>
+  </main>
+  <script type="module">
+    const el = (id) => document.getElementById(id);
+    const localFile = location.protocol === "file:";
+    el("offline").hidden = !localFile;
+    el("account").hidden = localFile;
+    if (!localFile) {
+      for (const link of document.querySelectorAll("[data-reference]")) link.href = "/connect/reference";
+      el("clinic-help").href = "/connect/clinic";
+    }
+
+    let owner = "";
+    let registering = false;
+    let stage = "account";
+    let actionPending = false;
+
+    function status(message, isError = false) {
+      const notice = el(stage + "-status");
+      notice.textContent = message;
+      notice.dataset.error = String(isError);
+    }
+
+    function showStage(next) {
+      for (const section of ["account", "setup", "done"]) el(section).hidden = section !== next;
+      stage = next;
+      for (const step of document.querySelectorAll("[data-stage]")) {
+        if (step.dataset.stage === next) step.setAttribute("aria-current", "step");
+        else step.removeAttribute("aria-current");
+      }
+      status("");
+      el(next + "-title").focus();
+    }
+
+    async function api(path, body) {
+      const response = await fetch("/api/" + path, {
+        method: body ? "POST" : "GET",
+        headers: {
+          ...(body ? { "Content-Type": "application/json" } : {}),
+          ...(owner ? { Authorization: "Bearer " + owner } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || data.error?.message || "Request failed (" + response.status + "). Try again.");
+      }
+      return data;
+    }
+
+    function action(id, event, work) {
+      el(id).addEventListener(event, async (e) => {
+        e.preventDefault();
+        if (actionPending) return;
+        actionPending = true;
+        const trigger = e.submitter ?? (e.currentTarget instanceof HTMLFormElement ? null : e.currentTarget);
+        const controls = [...el(stage).querySelectorAll("button:not(:disabled), select:not(:disabled)")];
+        for (const control of controls) control.disabled = true;
+        status("");
+        try {
+          await work();
+        } catch (error) {
+          status(error instanceof Error ? error.message : "The request could not be completed. Try again.", true);
+        } finally {
+          actionPending = false;
+          for (const control of controls) control.disabled = false;
+          updateLineSelection();
+          if (document.activeElement === document.body) {
+            if (trigger?.offsetParent) trigger.focus();
+            else if (stage === "setup" && !el("line-picker").hidden) el("line").focus();
+          }
+        }
+      });
+    }
+
+    function updateLineSelection() {
+      const selection = el("line").value ? el("line").selectedOptions[0] : null;
+      const waitingForPairing = !el("scan").hidden && el("pairing").open;
+      el("key-target").textContent = selection?.text ?? "";
+      el("key-step").hidden = !selection || waitingForPairing;
+      el("issue").disabled = actionPending || !selection || waitingForPairing;
+    }
+
+    async function loadPhones({ refresh = false } = {}) {
+      const workspaceId = el("workspace").value;
+      const previousLine = refresh ? el("line").value : "";
+      const previousOptions = new Set([...el("line").options].map((option) => option.value));
+      if (!refresh) {
+        el("scan").hidden = true;
+        el("qr").removeAttribute("src");
+        el("pair").textContent = "Generate pairing QR";
+        el("pairing").open = false;
+        el("pairing").hidden = true;
+        el("empty-device").hidden = true;
+        el("line-picker").hidden = true;
+        el("line").replaceChildren(new Option("Choose a phone and SIM", ""));
+        updateLineSelection();
+      }
+      el("phones").hidden = !workspaceId;
+      el("create-space").hidden = Boolean(workspaceId);
+      if (!workspaceId) return;
+
+      el("device-loading").hidden = false;
+      el("retry-device").hidden = true;
+      try {
+        const { devices } = await api("devices?workspaceId=" + encodeURIComponent(workspaceId));
+        const options = [];
+        for (const device of devices) {
+          for (const sim of device.sims.filter((entry) => entry.present && !entry.paused)) {
+            const label = [device.name || device.model || "Phone", "SIM " + sim.slot, sim.carrier].filter(Boolean).join(" · ");
+            options.push(new Option(label, device.id + "/" + sim.slot));
+          }
+        }
+        el("line").replaceChildren(new Option("Choose a phone and SIM", ""), ...options);
+        el("pairing").hidden = false;
+        el("empty-device").hidden = options.length > 0;
+        el("line-picker").hidden = options.length === 0;
+        el("pairing-summary").textContent = options.length ? "Pair another phone" : "Pair a phone";
+
+        const waiting = !el("scan").hidden;
+        const newLines = options.filter((option) => !previousOptions.has(option.value));
+        if (refresh && waiting && newLines.length) {
+          el("scan").hidden = true;
+          el("qr").removeAttribute("src");
+          el("pair").textContent = "Generate pairing QR";
+          el("pairing").open = false;
+          if (newLines.length === 1) el("line").value = newLines[0].value;
+          status("Phone found. Check the selected SIM before creating an app key.");
+        } else {
+          if (previousLine && options.some((option) => option.value === previousLine)) {
+            el("line").value = previousLine;
+          } else if (options.length === 1) {
+            el("line").selectedIndex = 1;
+          }
+          if (!options.length) el("pairing").open = true;
+          if (refresh) status(waiting ? "No new SIM found yet. Check the Android gateway app, then refresh again." : "Phone list refreshed.");
+        }
+      } catch (error) {
+        el("retry-device").hidden = false;
+        throw error;
+      } finally {
+        el("device-loading").hidden = true;
+      }
+    }
+
+    action("toggle", "click", async () => {
+      registering = !registering;
+      el("name-field").hidden = !registering;
+      el("person").required = registering;
+      el("password").autocomplete = registering ? "new-password" : "current-password";
+      el("account-title").textContent = registering ? "Create an OpenSMS account" : "Sign in to OpenSMS";
+      el("submit-account").textContent = registering ? "Create account" : "Sign in";
+      el("toggle").textContent = registering ? "Use an existing account" : "Create an account";
+    });
+
+    action("signin", "submit", async () => {
+      owner = "";
+      const credentials = { email: el("email").value.trim(), password: el("password").value };
+      if (registering) {
+        await api("auth/register", { ...credentials, name: el("person").value.trim() });
+        registering = false;
+        el("name-field").hidden = true;
+        el("person").required = false;
+        el("password").autocomplete = "current-password";
+        el("account-title").textContent = "Sign in to OpenSMS";
+        el("submit-account").textContent = "Sign in";
+        el("toggle").textContent = "Create an account";
+      }
+      owner = (await api("auth/login", credentials)).token;
+      const { ownedWorkspaces } = await api("workspaces");
+      el("workspace").replaceChildren(
+        ...ownedWorkspaces.map((workspace) => new Option(workspace.name, workspace.id)),
+        new Option("Create a workspace…", ""),
+      );
+      el("password").value = "";
+      showStage("setup");
+      await loadPhones();
+    });
+
+    action("workspace", "change", () => loadPhones());
+    el("line").addEventListener("change", updateLineSelection);
+    el("pairing").addEventListener("toggle", updateLineSelection);
+    action("create-space", "submit", async () => {
+      const { workspace } = await api("workspaces", { name: el("space-name").value.trim() });
+      el("workspace").add(new Option(workspace.name, workspace.id), 0);
+      el("workspace").value = workspace.id;
+      el("space-name").value = "";
+      await loadPhones();
+    });
+    action("refresh", "click", () => loadPhones({ refresh: true }));
+    action("retry-phones", "click", () => loadPhones({ refresh: true }));
+    action("pair", "click", async () => {
+      const { qrImage } = await api("devices/pairing/generate", { workspaceId: el("workspace").value });
+      if (!qrImage) throw new Error("OpenSMS did not return a QR code. Generate a new code and try again.");
+      el("qr").src = qrImage;
+      el("scan").hidden = false;
+      el("pair").textContent = "Generate a new QR";
+      status("Pairing code ready. Scan it in the Android gateway app.");
+    });
+    el("qr").addEventListener("error", () => {
+      el("scan").hidden = true;
+      updateLineSelection();
+      status("The pairing image could not load. Generate a new QR code to try again.", true);
+    });
+
+    action("issue", "click", async () => {
+      const [deviceId, slot] = el("line").value.split("/");
+      if (!deviceId || !slot) return;
+      const { key, id } = await api("v1/sms/keys", {
+        workspaceId: el("workspace").value,
+        deviceId,
+        simSlot: Number(slot),
+      });
+      if (!key || !id) throw new Error("OpenSMS did not return the connection settings.");
+      el("selected-line").textContent = el("workspace").selectedOptions[0].text + " · " + el("line").selectedOptions[0].text;
+      el("settings").value = "OPENSMS_URL=" + location.origin + "\nOPENSMS_KEY=" + key;
+      el("key-id").textContent = id;
+      showStage("done");
+    });
+
+    action("copy", "click", async () => {
+      try {
+        await navigator.clipboard.writeText(el("settings").value);
+        status("Settings copied.");
+      } catch {
+        el("settings").focus();
+        el("settings").select();
+        status("Use your device’s copy command to copy the selected settings.");
+      }
+    });
+
+    action("another", "click", async () => {
+      el("settings").value = "";
+      el("key-id").textContent = "";
+      showStage("setup");
+    });
+  </script>
+</body>
+</html>
